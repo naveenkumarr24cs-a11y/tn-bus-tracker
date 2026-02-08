@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Smart TN Bus Tracker v2</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      /* Modern Color Palette */
+      --primary: #4f46e5;       /* Indigo 600 */
+      --primary-dark: #4338ca;  /* Indigo 700 */
+      --accent: #0ea5e9;        /* Sky 500 */
+      --bg: #f3f4f6;            /* Cool Gray 100 */
+      --card-bg: #ffffff;
+      --text-main: #111827;     /* Gray 900 */
+      --text-muted: #6b7280;    /* Gray 500 */
+      
+      /* Status Colors */
+      --success: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+
+      /* UI Variables */
+      --shadow-sm: 0 1px 2px 0 rgba(0,0,0,0.05);
+      --radius: 16px;
+      --max-width: 600px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text-main);
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+      padding-bottom: 90px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: var(--max-width);
+      position: relative;
+      background: #fafafa;
+      min-height: 100vh;
+    }
+
+    /* --- Header --- */
+    header.app-header {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(0,0,0,0.05);
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon { 
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: white; width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+    }
+    .brand-text div:first-child { font-weight: 800; font-size: 16px; }
+    .brand-text div:last-child { font-size: 12px; color: var(--text-muted); }
+
+    /* --- Container --- */
+    main.container { padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+    .section-title { font-weight: 700; font-size: 18px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end; }
+
+    /* --- Search Inputs --- */
+    .search-panel {
+      background: var(--card-bg);
+      padding: 8px;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+    }
+    .input-group {
+      display: flex; background: #f9fafb; border-radius: 12px; border: 1px solid #e5e7eb; padding: 4px;
+    }
+    .input-group select {
+      flex: 1; border: none; background: transparent; padding: 12px; font-size: 14px; font-weight: 500; outline: none; width: 100%;
+    }
+
+    /* GPS Button */
+    .input-wrapper { display: flex; align-items: center; width: 100%; }
+    .btn-gps {
+      background: white; border: none; padding: 0 12px; cursor: pointer; color: var(--primary);
+      display: flex; align-items: center; justify-content: center; border-left: 1px solid #e5e7eb; height: 100%; border-radius: 0 12px 12px 0;
+    }
+    @keyframes spin { 100% { transform: rotate(360deg); } }
+    .spin { animation: spin 1s linear infinite; transform-origin: center; }
+
+    /* --- Buttons --- */
+    .btn {
+      border: none; padding: 14px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; cursor: pointer; width: 100%; text-align: center;
+      transition: transform 0.1s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: white; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25); }
+    .btn-ghost { background: transparent; color: var(--primary); }
+    .btn-small { padding: 8px 14px; font-size: 12px; width: auto; }
+
+    /* --- Cards --- */
+    .bus-card {
+      background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow-sm); display: flex; position: relative; overflow: hidden; margin-bottom: 12px; border: 1px solid #f3f4f6;
+    }
+    .bus-info { flex: 1; padding: 16px; }
+    .bus-actions { width: 80px; display: flex; align-items: center; justify-content: center; background: #fafafa; border-left: 1px dashed #e5e7eb; }
+    .route-line { font-weight: 700; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+    .badge { font-size: 10px; padding: 3px 8px; border-radius: 6px; font-weight: 600; background: #f3f4f6; color: var(--text-muted); }
+    .badge.ac { background: #e0f2fe; color: #0284c7; }
+
+    /* --- Details Page --- */
+    .map-container {
+      position: relative;
+      height: 380px; /* Taller map */
+      width: 100%;
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+      border: 1px solid #e5e7eb;
+    }
+    #leafletMap { height: 100%; width: 100%; z-index: 1; }
+    
+    .simulation-overlay {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      z-index: 500;
+      display: flex; justify-content: space-between;
+    }
+    .traffic-badge {
+      background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(4px);
+      padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1); display: flex; align-items: center; gap: 6px;
+    }
+    .traffic-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+
+    .control-panel {
+      background: white; padding: 16px; border-radius: 16px; border: 1px solid #f3f4f6;
+    }
+
+    .stats-row { display: flex; justify-content: space-between; margin-bottom: 16px; }
+    .stat-item { text-align: center; }
+    .stat-val { font-weight: 800; font-size: 18px; color: var(--text-main); }
+    .stat-lbl { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+    /* --- Bottom Nav --- */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px);
+      border-top: 1px solid rgba(0,0,0,0.05); display: flex; justify-content: space-around; padding: 12px 0 24px 0; z-index: 1000;
+      max-width: var(--max-width); margin: 0 auto;
+    }
+    .nav-item { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-muted); cursor: pointer; width: 60px; }
+    .nav-item.active { color: var(--primary); }
+    .nav-item svg { width: 24px; height: 24px; }
+    .nav-lbl { font-size: 10px; font-weight: 600; }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: #1f2937; color: white; padding: 12px 24px; border-radius: 30px; font-size: 14px; font-weight: 500;
+      opacity: 0; transition: all 0.3s ease; pointer-events: none; z-index: 2000;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .hide { display: none !important; }
+    
+    /* Custom Leaflet Marker */
+    .custom-bus-marker { transition: all 0.5s linear; }
+    .bus-icon-inner {
+      width: 32px; height: 32px; background: white; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.2); border: 2px solid var(--primary);
+      font-size: 16px;
+    }
+
+  </style>
+</head>
+<body>
+
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+        </div>
+        <div class="brand-text">
+          <div>Smart TN Bus</div>
+          <div>v2.0 Tracker</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+
+      <!-- HOME PAGE -->
+      <section id="page-home">
+        <div class="section-title">
+          <span>Find a Bus</span>
+          <small id="lastUpdated" style="font-weight:400; font-size:12px; color:var(--text-muted)">Updated just now</small>
+        </div>
+
+        <div class="search-panel">
+          <div class="input-group" style="padding:0;">
+            <div class="input-wrapper">
+              <select id="homeFrom" aria-label="From City" style="border-radius: 12px 0 0 12px;">
+                <option value="">From City</option>
+              </select>
+              <button class="btn-gps" id="btnLocateMe" title="Use My Current Location">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:center; height:0;">
+            <div style="width:32px; height:32px; background:white; border-radius:50%; display:flex; align-items:center; justify-content:center; border:1px solid #e5e7eb; position:relative; top:-16px; z-index:10; color:var(--primary); box-shadow:0 2px 4px rgba(0,0,0,0.05);">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+            </div>
+          </div>
+          
+          <div class="input-group" style="margin-top:-0px">
+            <select id="homeTo" aria-label="To City"><option value="">To City</option></select>
+          </div>
+          <button class="btn btn-primary" id="quickSearch" style="margin-top:12px;">Search Buses</button>
+        </div>
+
+        <div class="section-title" style="margin-top:20px;">
+          <span>Active Routes</span>
+        </div>
+        <div id="homeList"></div>
+      </section>
+
+      <!-- SEARCH RESULTS PAGE -->
+      <section id="page-search" class="hide">
+        <div class="section-title">
+          <span>Search Results</span>
+          <small id="searchHint">Showing all</small>
+        </div>
+        <div id="searchList"></div>
+        <button class="btn btn-ghost" id="clearFilter" style="margin-top:10px; border:1px solid #eee;">Clear Filters</button>
+      </section>
+
+      <!-- DETAILS & MAP PAGE -->
+      <section id="page-details" class="hide">
+        
+        <div class="map-container">
+          <div id="leafletMap"></div>
+          
+          <!-- Map Overlay Controls -->
+          <div class="simulation-overlay">
+            <div class="traffic-badge">
+              <div id="trafficDot" class="traffic-dot"></div>
+              <span id="trafficText">Traffic: Clear</span>
+            </div>
+            <div class="traffic-badge" style="background: white; color: var(--primary);">
+              <span id="speedDisplay">0 km/h</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-panel">
+          <h2 id="detailTitle" style="margin:0 0 4px 0; font-size:18px;">Bus Details</h2>
+          <div id="detailSub" style="color:var(--text-muted); font-size:14px; margin-bottom:16px;">Operator • Type</div>
+          
+          <div class="stats-row">
+            <div class="stat-item">
+              <div class="stat-val" id="statNextStop">--</div>
+              <div class="stat-lbl">Next Stop</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="statEta" style="color:var(--accent)">--</div>
+              <div class="stat-lbl">Est. Time</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val" id="statSeats">--</div>
+              <div class="stat-lbl">Seats</div>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px;">
+            <button class="btn btn-primary" id="btnStartAuto">Start Live Simulation</button>
+            <button class="btn btn-ghost" id="btnShowExact" style="border:1px solid #e5e7eb; width:auto;">
+              <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div style="margin-top:16px; background:white; padding:16px; border-radius:16px; border:1px solid #f3f4f6;">
+          <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:10px;">ROUTE TIMELINE</div>
+          <div id="routeStopsList" style="display:flex; flex-direction:column; gap:0;"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <nav class="bottom-nav">
+      <div class="nav-item active" onclick="showPage('home')" id="nav-home">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        <span class="nav-lbl">Home</span>
+      </div>
+      <div class="nav-item" onclick="showPage('search')" id="nav-search">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        <span class="nav-lbl">Search</span>
+      </div>
+      <div class="nav-item" onclick="showPage('details')" id="nav-details">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+        <span class="nav-lbl">Track</span>
+      </div>
+    </nav>
+
+    <div id="toast" class="toast">Action Successful</div>
+
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <script>
+    /************************************************
+     * Smart TN Bus Tracker v2 - Enhanced Logic
+     ************************************************/
+
+    // 1. DATA: Expanded Cities & Coordinates
+    const CITY_COORDS = {
+      "Chennai": {lat: 13.0827, lon: 80.2707},
+      "Coimbatore": {lat: 11.0168, lon: 76.9558},
+      "Madurai": {lat: 9.9252, lon: 78.1198},
+      "Trichy": {lat: 10.7905, lon: 78.7047},
+      "Salem": {lat: 11.6643, lon: 78.1460},
+      "Tirunelveli": {lat: 8.7190, lon: 77.7295},
+      "Erode": {lat: 11.3410, lon: 77.7172},
+      "Thanjavur": {lat: 10.7867, lon: 79.1378},
+      "Dindigul": {lat: 10.3673, lon: 77.9803},
+      "Kanyakumari": {lat: 8.0883, lon: 77.5385},
+      "Vellore": {lat: 12.9165, lon: 79.1325},
+      "Viluppuram": {lat: 11.9401, lon: 79.4861},
+      "Nagercoil": {lat: 8.1833, lon: 77.4119},
+      // Intermediate stops for realism
+      "Chengalpattu": {lat: 12.6939, lon: 79.9770},
+      "Tindivanam": {lat: 12.2415, lon: 79.6524},
+      "Perambalur": {lat: 11.2342, lon: 78.8732},
+      "Karur": {lat: 10.9601, lon: 78.0766}
+    };
+
+    // 2. DATA: Expanded Bus Routes to fix "No Bus Found"
+    const buses = [
+      { 
+        id:'TN-01-EXP', operator:'SETC', 
+        route: ['Chennai', 'Chengalpattu', 'Tindivanam', 'Viluppuram', 'Trichy', 'Madurai'], 
+        seatsTotal:45, seatsAvail:22, type:'Ultra Deluxe', currentStopIndex: 0 
+      },
+      { 
+        id:'TN-38-VOL', operator:'KPN Travels', 
+        route: ['Coimbatore', 'Erode', 'Salem', 'Vellore', 'Chennai'], 
+        seatsTotal:40, seatsAvail:5, type:'A/C Sleeper', currentStopIndex: 0 
+      },
+      { 
+        id:'TN-72-SLP', operator:'SRS Travels', 
+        route: ['Chennai', 'Trichy', 'Madurai', 'Tirunelveli', 'Nagercoil', 'Kanyakumari'], 
+        seatsTotal:36, seatsAvail:10, type:'Non-AC Sleeper', currentStopIndex: 0 
+      },
+      {
+        id:'TN-45-FAST', operator:'TNSTC',
+        route: ['Trichy', 'Thanjavur', 'Madurai'],
+        seatsTotal:50, seatsAvail:30, type:'Express', currentStopIndex: 0
+      },
+      {
+        id:'TN-57-LOC', operator:'Madurai Bus',
+        route: ['Madurai', 'Dindigul', 'Karur', 'Salem'],
+        seatsTotal:45, seatsAvail:15, type:'Super Fast', currentStopIndex: 0
+      },
+      {
+        id:'TN-01-RET', operator:'SETC Return',
+        route: ['Madurai', 'Trichy', 'Viluppuram', 'Chennai'],
+        seatsTotal:45, seatsAvail:40, type:'Ultra Deluxe', currentStopIndex: 0
+      }
+    ];
+
+    // State
+    let activeBus = null;
+    let map = null, busMarker = null, routePolyline = null, pathLine = null;
+    let autoRunning = false;
+    let searchFrom = ""; 
+    let searchTo = "";
+    let animationId = null;
+
+    // Simulation State
+    let simSpeed = 0; // km/h (visual)
+    let progress = 0; // 0.0 to 1.0 between current stops
+    let trafficFactor = 1.0; // 1 = clear, 0.2 = heavy
+
+    // DOM Elements
+    const dom = {
+      homeFrom: document.getElementById('homeFrom'),
+      homeTo: document.getElementById('homeTo'),
+      homeList: document.getElementById('homeList'),
+      searchList: document.getElementById('searchList'),
+      pages: {
+        home: document.getElementById('page-home'),
+        search: document.getElementById('page-search'),
+        details: document.getElementById('page-details')
+      },
+      navs: {
+        home: document.getElementById('nav-home'),
+        search: document.getElementById('nav-search'),
+        details: document.getElementById('nav-details')
+      },
+      detail: {
+        title: document.getElementById('detailTitle'),
+        sub: document.getElementById('detailSub'),
+        nextStop: document.getElementById('statNextStop'),
+        eta: document.getElementById('statEta'),
+        seats: document.getElementById('statSeats')
+      },
+      traffic: {
+        dot: document.getElementById('trafficDot'),
+        text: document.getElementById('trafficText'),
+        speed: document.getElementById('speedDisplay')
+      },
+      btnStart: document.getElementById('btnStartAuto'),
+      toast: document.getElementById('toast')
+    };
+
+    // --- Utils ---
+    const getDist = (l1, l2) => {
+      const R = 6371; 
+      const dLat = (l2.lat - l1.lat) * Math.PI / 180;
+      const dLon = (l2.lon - l1.lon) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(l1.lat*Math.PI/180)*Math.cos(l2.lat*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    };
+
+    // --- Rendering Logic ---
+
+    function createBusCard(b, fromCity, toCity) {
+      const f = fromCity || b.route[0];
+      const t = toCity || b.route[b.route.length-1];
+      const widthPct = (b.seatsAvail / b.seatsTotal) * 100;
+      const statusColor = widthPct < 20 ? 'bg-red-500' : (widthPct < 50 ? 'bg-orange-400' : 'bg-green-500');
+      
+      const div = document.createElement('div');
+      div.className = 'bus-card';
+      div.innerHTML = `
+        <div class="bus-info">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <span class="badge" style="background:#f1f5f9; color:#475569">${b.id}</span>
+            <span class="badge ac">${b.type}</span>
+          </div>
+          <div class="route-line">
+            ${f} <span style="font-size:12px; color:#9ca3af">➔</span> ${t}
+          </div>
+          <div style="font-size:12px; color:var(--text-muted);">${b.operator}</div>
+          
+          <div style="margin-top:12px;">
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:#6b7280; margin-bottom:4px;">
+              <span>${b.seatsAvail} Seats</span>
+              <span>Availability</span>
+            </div>
+            <div style="height:6px; background:#e5e7eb; border-radius:4px; overflow:hidden;">
+              <div style="height:100%; width:${widthPct}%; background:var(--success); border-radius:4px; transition: width 0.3s;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="bus-actions" onclick="openBusDetails('${b.id}')">
+          <div style="width:36px; height:36px; background:#e0e7ff; border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--primary);">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </div>
+        </div>
+      `;
+      return div;
+    }
+
+    function renderList(target, list, f, t) {
+      target.innerHTML = '';
+      if(!list.length) {
+        target.innerHTML = '<div style="text-align:center; padding:20px; color:#9ca3af">No direct buses found.<br>Try splitting your trip.</div>';
+        return;
+      }
+      list.forEach(b => target.appendChild(createBusCard(b, f, t)));
+    }
+
+    // --- Search Logic ---
+    document.getElementById('quickSearch').addEventListener('click', () => {
+      searchFrom = dom.homeFrom.value;
+      searchTo = dom.homeTo.value;
+      
+      if(!searchFrom || !searchTo) { showToast('Select start and end cities'); return; }
+      if(searchFrom === searchTo) { showToast('Cities cannot be same'); return; }
+      
+      const results = buses.filter(b => {
+        const iStart = b.route.indexOf(searchFrom);
+        const iEnd = b.route.indexOf(searchTo);
+        // Ensure both exist AND Start is before End
+        return iStart > -1 && iEnd > -1 && iStart < iEnd;
+      });
+
+      renderList(dom.searchList, results, searchFrom, searchTo);
+      document.getElementById('searchHint').textContent = `${results.length} Buses Found`;
+      showPage('search');
+    });
+
+    document.getElementById('clearFilter').addEventListener('click', () => {
+      searchFrom = ""; searchTo = "";
+      renderList(dom.searchList, buses);
+      document.getElementById('searchHint').textContent = 'Showing All';
+    });
+
+    // --- GPS / Locate Me ---
+    document.getElementById('btnLocateMe').addEventListener('click', () => {
+      if (!navigator.geolocation) { showToast("GPS not supported"); return; }
+      
+      const btn = document.getElementById('btnLocateMe');
+      const oldHtml = btn.innerHTML;
+      btn.innerHTML = `<svg class="spin" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>`;
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude, lon = pos.coords.longitude;
+          let nearest = "", minD = Infinity;
+          for (const [city, c] of Object.entries(CITY_COORDS)) {
+            const d = getDist({lat, lon}, c);
+            if (d < minD) { minD = d; nearest = city; }
+          }
+          btn.innerHTML = oldHtml;
+          if (minD < 50) {
+            dom.homeFrom.value = nearest;
+            showToast(`Nearest Stop: ${nearest}`);
+          } else {
+            showToast(`You are far from TN (${minD.toFixed(0)}km). Selecting Chennai.`);
+            dom.homeFrom.value = "Chennai";
+          }
+        },
+        () => { btn.innerHTML = oldHtml; showToast("Location denied."); }
+      );
+    });
+
+    // --- DETAILS PAGE & MAP ENGINE ---
+
+    window.openBusDetails = function(id) {
+      activeBus = buses.find(b => b.id === id);
+      if(!activeBus) return;
+      
+      dom.detail.title.textContent = `${activeBus.route[0]} ➔ ${activeBus.route[activeBus.route.length-1]}`;
+      dom.detail.sub.textContent = `${activeBus.id} • ${activeBus.operator}`;
+      updateStatsUI();
+      renderTimelineUI();
+
+      showPage('details');
+      
+      // Reset Simulation State
+      stopSimulation();
+      activeBus.currentStopIndex = 0;
+      progress = 0;
+      
+      setTimeout(initMap, 200); // Delay for DOM paint
+    };
+
+    function updateStatsUI() {
+      const idx = activeBus.currentStopIndex;
+      const nextCity = activeBus.route[idx + 1] || "Terminated";
+      dom.detail.nextStop.textContent = nextCity;
+      dom.detail.seats.textContent = activeBus.seatsAvail;
+      
+      // Calc rough ETA
+      if(idx < activeBus.route.length - 1) {
+        const d = getDist(CITY_COORDS[activeBus.route[idx]], CITY_COORDS[activeBus.route[idx+1]]);
+        const mins = Math.round((d / 60) * 60); // Roughly 60km/h avg
+        dom.detail.eta.textContent = `~${mins} min`;
+      } else {
+        dom.detail.eta.textContent = "Arrived";
+      }
+    }
+
+    function renderTimelineUI() {
+      const el = document.getElementById('routeStopsList');
+      el.innerHTML = '';
+      activeBus.route.forEach((stop, i) => {
+        const isPast = i <= activeBus.currentStopIndex;
+        const color = isPast ? 'var(--primary)' : '#e5e7eb';
+        const line = i < activeBus.route.length - 1 ? `<div style="position:absolute; left:5px; top:14px; bottom:-14px; width:2px; background:${isPast && i < activeBus.currentStopIndex ? 'var(--primary)' : '#e5e7eb'}; z-index:0;"></div>` : '';
+        
+        el.innerHTML += `
+          <div style="position:relative; display:flex; align-items:center; gap:12px; padding-bottom:${i === activeBus.route.length-1?0:16}px;">
+            ${line}
+            <div style="width:12px; height:12px; border-radius:50%; background:${color}; z-index:1; border:2px solid white; box-shadow:0 0 0 1px ${color}"></div>
+            <div style="flex:1; font-size:14px; color:${isPast?'black':'#9ca3af'}; font-weight:${isPast?600:400}">
+              ${stop}
+              ${i === activeBus.currentStopIndex ? '<span class="badge" style="background:#dbeafe; color:#1e40af; margin-left:8px;">Current Location</span>' : ''}
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    function initMap() {
+      if(map) map.remove();
+      const startC = CITY_COORDS[activeBus.route[0]];
+      map = L.map('leafletMap', { zoomControl:false }).setView([startC.lat, startC.lon], 9);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+      const latlngs = activeBus.route.map(c => [CITY_COORDS[c].lat, CITY_COORDS[c].lon]);
+      
+      // 1. Draw dashed line for full route
+      L.polyline(latlngs, {color: '#9ca3af', weight: 4, dashArray: '10, 10'}).addTo(map);
+
+      // 2. Draw solid line for passed route (initially empty)
+      pathLine = L.polyline([], {color: '#4f46e5', weight: 4}).addTo(map);
+
+      // 3. Add Stop Markers
+      latlngs.forEach((ll, i) => {
+        L.circleMarker(ll, {radius: 5, color: '#4f46e5', fillColor: 'white', fillOpacity: 1, weight: 2})
+         .addTo(map)
+         .bindPopup(activeBus.route[i]);
+      });
+
+      // 4. Bus Marker
+      const busIcon = L.divIcon({
+        className: 'custom-bus-marker',
+        html: `<div class="bus-icon-inner">🚌</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      });
+      busMarker = L.marker(latlngs[0], {icon: busIcon, zIndexOffset: 1000}).addTo(map);
+      
+      map.fitBounds(L.polyline(latlngs).getBounds(), {padding:[30,30]});
+    }
+
+    // --- ADVANCED SIMULATION LOOP ---
+    
+    function startSimulation() {
+      if(autoRunning) return;
+      if(activeBus.currentStopIndex >= activeBus.route.length - 1) {
+        showToast("Bus has reached destination");
+        return;
+      }
+      
+      autoRunning = true;
+      dom.btnStart.textContent = "Simulating Trip...";
+      dom.btnStart.classList.add('bg-red-500'); // Change style slightly
+      
+      let lastTime = performance.now();
+      
+      function loop(now) {
+        if(!autoRunning) return;
+        const dt = (now - lastTime) / 1000; // seconds
+        lastTime = now;
+
+        updateTrafficLogic();
+        
+        // Get Current Leg
+        const i = activeBus.currentStopIndex;
+        const c1 = CITY_COORDS[activeBus.route[i]];
+        const c2 = CITY_COORDS[activeBus.route[i+1]];
+        
+        // Move Progress
+        // Speed (km/h) -> km/s -> mapped to distance
+        const distKm = getDist(c1, c2);
+        const speedKms = (simSpeed / 3600) * 500; // *500 for demo speed multiplier
+        const percentChange = speedKms / distKm;
+        
+        progress += percentChange * dt;
+
+        if (progress >= 1) {
+          // Reached stop
+          progress = 0;
+          activeBus.currentStopIndex++;
+          activeBus.seatsAvail = Math.min(activeBus.seatsTotal, activeBus.seatsAvail + Math.floor(Math.random()*4));
+          updateStatsUI();
+          renderTimelineUI();
+          
+          if(activeBus.currentStopIndex >= activeBus.route.length - 1) {
+            stopSimulation();
+            showToast(`Trip Completed!`);
+            return;
+          }
+          showToast(`Arrived at ${activeBus.route[activeBus.currentStopIndex]}`);
+        }
+
+        // Interpolate Position
+        const lat = c1.lat + (c2.lat - c1.lat) * progress;
+        const lon = c1.lon + (c2.lon - c1.lon) * progress;
+        const newPos = [lat, lon];
+        
+        busMarker.setLatLng(newPos);
+        
+        // Update Tail Polyline
+        const traveled = activeBus.route.slice(0, activeBus.currentStopIndex + 1).map(c => [CITY_COORDS[c].lat, CITY_COORDS[c].lon]);
+        traveled.push(newPos);
+        pathLine.setLatLngs(traveled);
+
+        animationId = requestAnimationFrame(loop);
+      }
+      
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function updateTrafficLogic() {
+      // Randomly change traffic factor
+      if(Math.random() < 0.02) { // 2% chance per frame to change traffic
+        trafficFactor = Math.random() > 0.7 ? 1.0 : (Math.random() > 0.4 ? 0.6 : 0.2);
+      }
+      
+      // Target speed based on traffic
+      const baseSpeed = 80; // km/h
+      const targetSpeed = baseSpeed * trafficFactor;
+      
+      // Smoothly interpolate current speed to target
+      simSpeed = simSpeed + (targetSpeed - simSpeed) * 0.05;
+      
+      // UI Updates
+      dom.traffic.speed.textContent = Math.round(simSpeed) + " km/h";
+      
+      if(simSpeed > 60) {
+        dom.traffic.text.textContent = "Traffic: Clear";
+        dom.traffic.dot.style.backgroundColor = "var(--success)";
+      } else if (simSpeed > 30) {
+        dom.traffic.text.textContent = "Traffic: Moderate";
+        dom.traffic.dot.style.backgroundColor = "var(--warn)";
+      } else {
+        dom.traffic.text.textContent = "Traffic: Heavy";
+        dom.traffic.dot.style.backgroundColor = "var(--danger)";
+      }
+    }
+
+    function stopSimulation() {
+      autoRunning = false;
+      cancelAnimationFrame(animationId);
+      dom.btnStart.textContent = "Start Live Simulation";
+      simSpeed = 0;
+      dom.traffic.speed.textContent = "0 km/h";
+    }
+
+    dom.btnStart.addEventListener('click', () => {
+      if(autoRunning) stopSimulation(); else startSimulation();
+    });
+
+    document.getElementById('btnShowExact').addEventListener('click', () => {
+      if(busMarker && map) {
+        map.setView(busMarker.getLatLng(), 11);
+      }
+    });
+
+    // --- Generic Utils ---
+    window.showPage = function(p) {
+      Object.values(dom.pages).forEach(el => el.classList.add('hide'));
+      dom.pages[p].classList.remove('hide');
+      Object.values(dom.navs).forEach(el => el.classList.remove('active'));
+      dom.navs[p].classList.add('active');
+    };
+
+    function showToast(msg) {
+      dom.toast.textContent = msg;
+      dom.toast.classList.add('show');
+      setTimeout(() => dom.toast.classList.remove('show'), 3000);
+    }
+
+    // Init
+    (function init() {
+      const cities = Object.keys(CITY_COORDS).sort();
+      cities.forEach(c => {
+        dom.homeFrom.add(new Option(c, c));
+        dom.homeTo.add(new Option(c, c));
+      });
+      renderList(dom.homeList, buses);
+    })();
+
+  </script>
+</body>
+</html>
